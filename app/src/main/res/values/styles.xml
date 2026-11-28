@@ -1,15 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.VideoLink" parent="Theme.MaterialComponents.DayNight.DarkActionBar">
+    <!-- 用 AppCompat 主题：Button 的 android:background 才会原样生效，
+         不会被 MaterialComponents 的 colorPrimary tint 染成白色导致白字看不见 -->
+    <style name="Theme.VideoLink" parent="Theme.AppCompat.Light.DarkActionBar">
         <item name="colorPrimary">#FFFFFF</item>
         <item name="colorPrimaryDark">#E0E0E0</item>
         <item name="colorAccent">#1A73E8</item>
         <item name="android:textColorPrimary">#222222</item>
+        <!-- 显式指定 ActionBar 样式：白底 + 深色标题（避免白底白字） -->
+        <item name="actionBarStyle">@style/VideoLink.ActionBar</item>
+        <item name="android:actionBarStyle">@style/VideoLink.ActionBar</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:fontFamily">sans</item>
     </style>
 
-    <style name="Theme.VideoLink.Player" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+    <style name="VideoLink.ActionBar" parent="@style/Widget.AppCompat.Light.ActionBar.Solid">
+        <item name="android:background">#FFFFFF</item>
+        <item name="android:titleTextStyle">@style/VideoLink.ActionBar.Title</item>
+    </style>
+
+    <style name="VideoLink.ActionBar.Title" parent="@style/TextAppearance.AppCompat.Medium">
+        <item name="android:textColor">#222222</item>
+        <item name="android:textSize">18sp</item>
+    </style>
+
+    <style name="Theme.VideoLink.Player" parent="Theme.AppCompat.Light.NoActionBar">
         <item name="android:windowBackground">@android:color/black</item>
     </style>
 </resources>
