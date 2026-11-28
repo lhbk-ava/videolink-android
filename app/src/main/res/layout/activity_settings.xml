@@ -73,7 +73,8 @@
             android:textColor="#1A73E8"
             android:textSize="13sp"
             android:textAllCaps="false"
-        android:background="@drawable/bg_button" />
+            android:background="@drawable/bg_button" />
+    </LinearLayout>
 
     <!-- 解析引擎 -->
     <TextView
@@ -112,6 +113,4 @@
         android:textSize="12sp"
         android:textColor="#AAAAAA"
         android:layout_marginTop="8dp" />
-</LinearLayout>
-
 </LinearLayout>

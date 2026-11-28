@@ -32,6 +32,7 @@ public class DownloadStore {
         public int progress = 0;
         public long time;
         public String error = "";
+        public String speed = "";
 
         public Task() {}
 
@@ -51,6 +52,7 @@ public class DownloadStore {
                 o.put("formatId", formatId); o.put("ext", ext);
                 o.put("filePath", filePath); o.put("status", status);
                 o.put("progress", progress); o.put("time", time); o.put("error", error);
+                o.put("speed", speed);
             } catch (JSONException ignored) {}
             return o;
         }
@@ -67,6 +69,7 @@ public class DownloadStore {
             t.progress = o.optInt("progress", 0);
             t.time = o.optLong("time", System.currentTimeMillis());
             t.error = o.optString("error", "");
+            t.speed = o.optString("speed", "");
             return t;
         }
     }

@@ -16,7 +16,7 @@
 
         <TextView
             android:id="@+id/tvTitle"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="标题"
             android:textSize="14sp"
@@ -27,7 +27,7 @@
 
         <TextView
             android:id="@+id/tvMeta"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="时间 · 格式"
             android:textSize="11sp"
@@ -36,7 +36,7 @@
 
         <TextView
             android:id="@+id/tvStatus"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="已完成"
             android:textSize="12sp"
@@ -50,6 +50,16 @@
             android:layout_marginTop="6dp"
             android:visibility="gone" />
     </LinearLayout>
+
+    <ImageButton
+        android:id="@+id/btnCancel"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:layout_marginEnd="4dp"
+        android:src="@drawable/ic_close"
+        android:background="@drawable/bg_button"
+        android:contentDescription="取消下载"
+        android:visibility="gone" />
 
     <ImageButton
         android:id="@+id/btnDelete"

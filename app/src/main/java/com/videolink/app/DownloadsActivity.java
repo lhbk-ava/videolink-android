@@ -3,6 +3,8 @@ package com.videolink.app;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.TextUtils;
 import android.view.Menu;
 import android.view.MenuItem;
@@ -33,6 +35,14 @@ public class DownloadsActivity extends AppCompatActivity {
     private TextView tvEmpty;
     private Adapter adapter;
     private final SimpleDateFormat sdf = new SimpleDateFormat("MM-dd HH:mm", Locale.getDefault());
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable tick = new Runnable() {
+        @Override public void run() {
+            refresh();
+            handler.postDelayed(this, 1000); // 每秒刷新进度
+        }
+    };
+    private boolean hasDownloading = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -54,12 +64,37 @@ public class DownloadsActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         refresh();
+        handler.post(tick);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        handler.removeCallbacks(tick);
     }
 
     private void refresh() {
         List<DownloadStore.Task> list = store.load();
         adapter.setData(list);
         tvEmpty.setVisibility(list.isEmpty() ? View.VISIBLE : View.GONE);
+        // 有下载中任务时无需额外控制，tick 本身每秒跑；这里仅保留状态供扩展
+        hasDownloading = false;
+        for (DownloadStore.Task t : list) {
+            if (DownloadStore.STATUS_DOWNLOADING.equals(t.status)) { hasDownloading = true; break; }
+        }
+    }
+
+    /** 取消下载：通知服务杀掉进程 */
+    private void cancelTask(DownloadStore.Task t) {
+        try {
+            Intent i = new Intent(this, DownloadService.class);
+            i.setAction(DownloadService.ACTION_CANCEL);
+            i.putExtra(DownloadService.EXTRA_TASK_ID, t.id);
+            startService(i);
+            toast("已发送取消指令");
+        } catch (Exception e) {
+            toast("取消失败: " + e.getMessage());
+        }
     }
 
     /** 删除记录，可选同时删除原文件 */
@@ -167,17 +202,22 @@ public class DownloadsActivity extends AppCompatActivity {
                 h.tvStatus.setText("已完成");
                 h.tvStatus.setTextColor(0xFF2E7D32);
                 h.progress.setVisibility(View.GONE);
+                h.btnCancel.setVisibility(View.GONE);
                 h.itemView.setOnClickListener(v -> openFile(t));
             } else if (DownloadStore.STATUS_FAILED.equals(t.status)) {
                 h.tvStatus.setText("失败: " + (TextUtils.isEmpty(t.error) ? "未知" : t.error));
                 h.tvStatus.setTextColor(0xFFC62828);
                 h.progress.setVisibility(View.GONE);
+                h.btnCancel.setVisibility(View.GONE);
                 h.itemView.setOnClickListener(null);
             } else {
-                h.tvStatus.setText("下载中 " + t.progress + "%");
+                String speed = TextUtils.isEmpty(t.speed) ? "" : " · " + t.speed;
+                h.tvStatus.setText("下载中 " + t.progress + "%" + speed);
                 h.tvStatus.setTextColor(0xFF1A73E8);
                 h.progress.setVisibility(View.VISIBLE);
                 h.progress.setProgress(t.progress);
+                h.btnCancel.setVisibility(View.VISIBLE);
+                h.btnCancel.setOnClickListener(v -> cancelTask(t));
                 h.itemView.setOnClickListener(null);
             }
             h.btnDelete.setOnClickListener(v -> confirmDelete(t));
@@ -188,7 +228,7 @@ public class DownloadsActivity extends AppCompatActivity {
         class VH extends RecyclerView.ViewHolder {
             TextView tvTitle, tvMeta, tvStatus;
             ProgressBar progress;
-            ImageButton btnDelete;
+            ImageButton btnDelete, btnCancel;
             VH(View v) {
                 super(v);
                 tvTitle = v.findViewById(R.id.tvTitle);
@@ -196,6 +236,7 @@ public class DownloadsActivity extends AppCompatActivity {
                 tvStatus = v.findViewById(R.id.tvStatus);
                 progress = v.findViewById(R.id.progress);
                 btnDelete = v.findViewById(R.id.btnDelete);
+                btnCancel = v.findViewById(R.id.btnCancel);
             }
         }
     }
