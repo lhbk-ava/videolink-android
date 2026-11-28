@@ -1,15 +1,17 @@
 package com.videolink.app;
 
 import android.Manifest;
-import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.text.TextUtils;
 import android.util.Log;
 import android.view.Menu;
@@ -29,7 +31,6 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.yausername.youtubedl_android.YoutubeDL;
-import com.yausername.youtubedl_android.YoutubeDLException;
 import com.yausername.youtubedl_android.YoutubeDLRequest;
 import com.yausername.youtubedl_android.mapper.VideoFormat;
 import com.yausername.youtubedl_android.mapper.VideoInfo;
@@ -39,6 +40,9 @@ import java.util.List;
 
 public class MainActivity extends AppCompatActivity {
 
+    private static final int REQ_PERMISSIONS = 100;
+    private static final int REQ_MANAGE_STORAGE = 101;
+
     private EditText editUrl;
     private Button btnParse;
     private TextView tvInfo, tvStatus;
@@ -47,6 +51,7 @@ public class MainActivity extends AppCompatActivity {
     private FormatAdapter adapter;
     private final Handler main = new Handler(Looper.getMainLooper());
     private HistoryManager history;
+    private SettingsManager settings;
     private VideoInfo currentInfo;
     private volatile boolean parsing = false;
 
@@ -63,6 +68,7 @@ public class MainActivity extends AppCompatActivity {
         progress = findViewById(R.id.progress);
         recycler = findViewById(R.id.recycler);
         history = new HistoryManager(this);
+        settings = new SettingsManager(this);
 
         adapter = new FormatAdapter(new FormatAdapter.OnAction() {
             @Override
@@ -82,18 +88,14 @@ public class MainActivity extends AppCompatActivity {
         recycler.setAdapter(adapter);
 
         btnParse.setOnClickListener(v -> doParse());
+        findViewById(R.id.btnPaste).setOnClickListener(v -> pasteFromClipboard());
+        findViewById(R.id.btnDownloads).setOnClickListener(v ->
+                startActivity(new Intent(this, DownloadsActivity.class)));
+        findViewById(R.id.btnSettings).setOnClickListener(v ->
+                startActivity(new Intent(this, SettingsActivity.class)));
 
-        findViewById(R.id.btnPaste).setOnClickListener(v -> {
-            ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-            if (cm != null && cm.hasPrimaryClip() && cm.getPrimaryClip().getItemCount() > 0) {
-                CharSequence text = cm.getPrimaryClip().getItemAt(0).getText();
-                if (text != null) editUrl.setText(text.toString().trim());
-            }
-        });
-
-        // 处理分享进来的链接
         handleIntent(getIntent());
-        requestNotifPermission();
+        requestPermissionsIfNeeded();
     }
 
     @Override
@@ -103,13 +105,26 @@ public class MainActivity extends AppCompatActivity {
         handleIntent(intent);
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // 从设置页返回后无需特殊处理，代理在每次请求时读取
+    }
+
+    private void pasteFromClipboard() {
+        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (cm != null && cm.hasPrimaryClip() && cm.getPrimaryClip().getItemCount() > 0) {
+            CharSequence text = cm.getPrimaryClip().getItemAt(0).getText();
+            if (text != null) editUrl.setText(text.toString().trim());
+        }
+    }
+
     private void handleIntent(Intent intent) {
         if (intent == null) return;
         String action = intent.getAction();
         if (Intent.ACTION_SEND.equals(action) && "text/plain".equals(intent.getType())) {
             String text = intent.getStringExtra(Intent.EXTRA_TEXT);
             if (text != null) {
-                // 提取其中的 URL
                 java.util.regex.Matcher m = java.util.regex.Pattern
                         .compile("https?://\\S+").matcher(text);
                 editUrl.setText(m.find() ? m.group() : text.trim());
@@ -117,13 +132,67 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void requestNotifPermission() {
+    /** 申请通知权限 + 存储权限；Android 11+ 引导申请"所有文件访问" */
+    private void requestPermissionsIfNeeded() {
+        List<String> perms = new ArrayList<>();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
-                    != PackageManager.PERMISSION_GRANTED) {
-                ActivityCompat.requestPermissions(this,
-                        new String[]{Manifest.permission.POST_NOTIFICATIONS}, 100);
+            perms.add(Manifest.permission.POST_NOTIFICATIONS);
+        }
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
+            perms.add(Manifest.permission.WRITE_EXTERNAL_STORAGE);
+            perms.add(Manifest.permission.READ_EXTERNAL_STORAGE);
+        }
+        if (!perms.isEmpty()) {
+            boolean need = false;
+            for (String p : perms) {
+                if (ContextCompat.checkSelfPermission(this, p) != PackageManager.PERMISSION_GRANTED) {
+                    need = true; break;
+                }
             }
+            if (need) ActivityCompat.requestPermissions(this, perms.toArray(new String[0]), REQ_PERMISSIONS);
+        }
+    }
+
+    /** 下载前确保存储权限（Android 11+ 用 ALL_FILES_ACCESS，失败则回退到 app 专属目录） */
+    private boolean ensureStoragePermission(Runnable onGranted) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (!Environment.isExternalStorageManager()) {
+                new AlertDialog.Builder(this)
+                        .setTitle("需要存储权限")
+                        .setMessage("为下载到公共「下载」目录，需要「所有文件访问」权限。\n\n"
+                                + "点击「去设置」开启后返回；若不开启，文件将保存到 App 专属目录。")
+                        .setPositiveButton("去设置", (d, w) -> {
+                            try {
+                                Intent i = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
+                                i.setData(Uri.parse("package:" + getPackageName()));
+                                startActivityForResult(i, REQ_MANAGE_STORAGE);
+                            } catch (Exception e) {
+                                startActivityForResult(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION), REQ_MANAGE_STORAGE);
+                            }
+                        })
+                        .setNegativeButton("用专属目录", (d, w) -> onGranted.run())
+                        .show();
+                return false;
+            }
+        }
+        return true;
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == REQ_MANAGE_STORAGE) {
+            toast("存储权限已更新，可继续下载");
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int req, String[] perms, int[] grantResults) {
+        super.onRequestPermissionsResult(req, perms, grantResults);
+        if (req == REQ_PERMISSIONS) {
+            boolean allGranted = true;
+            for (int r : grantResults) if (r != PackageManager.PERMISSION_GRANTED) { allGranted = false; break; }
+            if (!allGranted) toast("部分权限被拒绝，下载可能保存到 App 专属目录");
         }
     }
 
@@ -131,7 +200,7 @@ public class MainActivity extends AppCompatActivity {
         parsing = busy;
         progress.setVisibility(busy ? View.VISIBLE : View.GONE);
         btnParse.setEnabled(!busy);
-        btnParse.setText(busy ? "解析中…" : "解析");
+        btnParse.setText(busy ? "解析中…" : "开始解析");
     }
 
     private void doParse() {
@@ -145,10 +214,12 @@ public class MainActivity extends AppCompatActivity {
         tvInfo.setText("");
         adapter.setData(null);
 
+        final String proxy = settings.getProxy();
         App.get().executor().execute(() -> {
             try {
                 App.ensureInit();
                 YoutubeDLRequest req = new YoutubeDLRequest(url);
+                if (!TextUtils.isEmpty(proxy)) req.addOption("--proxy", proxy);
                 VideoInfo info = YoutubeDL.getInstance().getInfo(req);
                 final VideoInfo result = info;
                 main.post(() -> onParsed(result));
@@ -174,16 +245,12 @@ public class MainActivity extends AppCompatActivity {
         int count = info.getFormats() != null ? info.getFormats().size() : 0;
         tvStatus.setText("共 " + count + " 个可用格式");
 
-        // 合并 formats 与 requested_formats，去重
         List<VideoFormat> all = new ArrayList<>();
         if (info.getFormats() != null) all.addAll(info.getFormats());
         adapter.setData(all);
 
         history.add(new HistoryManager.Entry(
-                editUrl.getText().toString().trim(),
-                title,
-                info.getUploader(),
-                count));
+                editUrl.getText().toString().trim(), title, info.getUploader(), count));
     }
 
     private String formatDuration(int sec) {
@@ -200,10 +267,10 @@ public class MainActivity extends AppCompatActivity {
         if (f.getHttpHeaders() != null) {
             i.putExtra("headers", new java.util.HashMap<>(f.getHttpHeaders()));
         }
-        // 设置 Referer 到来源页
         String referer = currentInfo.getWebpageUrl() != null
                 ? currentInfo.getWebpageUrl() : editUrl.getText().toString().trim();
         i.putExtra("referer", referer);
+        i.putExtra("proxy", settings.getProxy());
         startActivity(i);
     }
 
@@ -212,26 +279,30 @@ public class MainActivity extends AppCompatActivity {
         new AlertDialog.Builder(this)
                 .setTitle("下载视频")
                 .setMessage("格式: " + res + " (" + f.getExt() + ")\n标题: " + currentInfo.getTitle()
-                        + "\n\n将下载到 下载/Videolink 目录")
-                .setPositiveButton("开始下载", (d, w) -> startDownload(f))
+                        + "\n\n点击「开始下载」后在「下载管理」查看进度")
+                .setPositiveButton("开始下载", (d, w) -> {
+                    if (ensureStoragePermission(() -> startDownload(f))) startDownload(f);
+                })
                 .setNegativeButton("取消", null)
                 .show();
     }
 
     private void startDownload(VideoFormat f) {
         String url = editUrl.getText().toString().trim();
-        String fmt = f.getFormatId();
         Intent i = new Intent(this, DownloadService.class);
         i.putExtra("url", url);
-        i.putExtra("formatId", fmt);
+        i.putExtra("formatId", f.getFormatId());
         i.putExtra("title", currentInfo.getTitle());
         i.putExtra("ext", f.getExt());
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            startForegroundService(i);
-        } else {
-            startService(i);
+        i.putExtra("proxy", settings.getProxy());
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i);
+            else startService(i);
+            toast("已加入下载，可在「下载管理」查看");
+        } catch (Exception e) {
+            Log.e(App.TAG, "start download failed", e);
+            toast("启动下载失败: " + e.getMessage());
         }
-        toast("已加入下载，查看通知栏");
     }
 
     @Override
@@ -245,6 +316,12 @@ public class MainActivity extends AppCompatActivity {
         int id = item.getItemId();
         if (id == R.id.menu_history) {
             startActivity(new Intent(this, HistoryActivity.class));
+            return true;
+        } else if (id == R.id.menu_downloads) {
+            startActivity(new Intent(this, DownloadsActivity.class));
+            return true;
+        } else if (id == R.id.menu_settings) {
+            startActivity(new Intent(this, SettingsActivity.class));
             return true;
         } else if (id == R.id.menu_clear) {
             adapter.setData(null);
