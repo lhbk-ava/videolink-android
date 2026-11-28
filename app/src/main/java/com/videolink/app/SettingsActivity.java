@@ -3,17 +3,18 @@ package com.videolink.app;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.MenuItem;
-import android.widget.Button;
 import android.widget.EditText;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
-/** 设置：HTTPS 代理配置 */
+/** 设置：HTTPS 代理 + 解析引擎更新 */
 public class SettingsActivity extends AppCompatActivity {
 
     private EditText editProxy;
+    private TextView tvEngineVersion;
     private SettingsManager settings;
 
     @Override
@@ -26,6 +27,8 @@ public class SettingsActivity extends AppCompatActivity {
         settings = new SettingsManager(this);
         editProxy = findViewById(R.id.editProxy);
         editProxy.setText(settings.getProxy());
+        tvEngineVersion = findViewById(R.id.tvEngineVersion);
+        refreshEngineVersion();
 
         findViewById(R.id.btnSave).setOnClickListener(v -> save());
         findViewById(R.id.btnClearProxy).setOnClickListener(v -> {
@@ -33,6 +36,37 @@ public class SettingsActivity extends AppCompatActivity {
             save();
         });
         findViewById(R.id.btnHelp).setOnClickListener(v -> showHelp());
+        findViewById(R.id.btnUpdateEngine).setOnClickListener(v -> confirmUpdateEngine());
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refreshEngineVersion();
+    }
+
+    private void refreshEngineVersion() {
+        tvEngineVersion.setText("当前版本：" + EngineUpdater.currentVersion(this));
+    }
+
+    private void confirmUpdateEngine() {
+        new AlertDialog.Builder(this)
+                .setTitle("更新解析引擎")
+                .setMessage("将 yt-dlp 更新到最新版，以支持新网站解析。\n当前版本："
+                        + EngineUpdater.currentVersion(this) + "\n\n需联网，可能需要几十秒。")
+                .setPositiveButton("开始更新", (d, w) -> doUpdate())
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void doUpdate() {
+        tvEngineVersion.setText("当前版本：正在更新…");
+        findViewById(R.id.btnUpdateEngine).setEnabled(false);
+        EngineUpdater.update(this, (ok, msg) -> {
+            refreshEngineVersion();
+            findViewById(R.id.btnUpdateEngine).setEnabled(true);
+            toast(msg);
+        });
     }
 
     private void save() {

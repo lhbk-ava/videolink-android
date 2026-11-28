@@ -220,16 +220,37 @@ public class MainActivity extends AppCompatActivity {
                 App.ensureInit();
                 YoutubeDLRequest req = new YoutubeDLRequest(url);
                 if (!TextUtils.isEmpty(proxy)) req.addOption("--proxy", proxy);
+                // 禁止 yt-dlp 每次解析时输出"版本过时"警告，避免污染错误信息
+                req.addOption("--no-update");
                 VideoInfo info = YoutubeDL.getInstance().getInfo(req);
                 final VideoInfo result = info;
                 main.post(() -> onParsed(result));
             } catch (Exception e) {
                 Log.e(App.TAG, "parse failed", e);
-                final String msg = e.getMessage() != null ? e.getMessage() : "未知错误";
+                final String raw = e.getMessage() != null ? e.getMessage() : "未知错误";
+                // 提取最后一行有效错误，去掉冗长的警告文本
+                String msg = raw;
+                String[] lines = raw.split("\\n");
+                for (int i = lines.length - 1; i >= 0; i--) {
+                    String line = lines[i].trim();
+                    if (line.startsWith("ERROR:") || line.startsWith("ERROR ")) { msg = line; break; }
+                }
+                final String finalMsg = msg;
                 main.post(() -> {
                     setBusy(false);
-                    tvStatus.setText("解析失败: " + msg);
-                    toast("解析失败: " + msg);
+                    tvStatus.setText("解析失败: " + finalMsg);
+                    // 版本过时/提取器失效的典型错误，引导用户更新引擎
+                    if (raw.contains("older than 90 days") || finalMsg.contains("I/O operation on closed file")
+                            || finalMsg.contains("Unsupported URL") || finalMsg.contains("Extractor not found")) {
+                        new AlertDialog.Builder(MainActivity.this)
+                                .setTitle("解析引擎可能已过时")
+                                .setMessage("当前引擎版本较旧，可能无法解析该网站。\n当前版本: "
+                                        + EngineUpdater.currentVersion(MainActivity.this)
+                                        + "\n\n是否更新解析引擎到最新版？（需联网，可能需要几十秒）")
+                                .setPositiveButton("更新引擎", (d, w) -> updateEngine())
+                                .setNegativeButton("取消", null)
+                                .show();
+                    }
                 });
             }
         });
@@ -285,6 +306,17 @@ public class MainActivity extends AppCompatActivity {
                 })
                 .setNegativeButton("取消", null)
                 .show();
+    }
+
+    /** 更新 yt-dlp 解析引擎到最新版 */
+    private void updateEngine() {
+        tvStatus.setText("正在更新解析引擎，请稍候…");
+        setBusy(true);
+        EngineUpdater.update(this, (ok, msg) -> {
+            setBusy(false);
+            tvStatus.setText(msg);
+            toast(msg);
+        });
     }
 
     private void startDownload(VideoFormat f) {

@@ -5,8 +5,6 @@ import android.util.Log;
 
 import com.yausername.youtubedl_android.YoutubeDL;
 import com.yausername.youtubedl_android.YoutubeDLException;
-import com.yausername.youtubedl_android.YoutubeDLRequest;
-import com.yausername.youtubedl_android.mapper.VideoInfo;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -24,11 +22,15 @@ public class App extends Application {
         new Thread(() -> {
             try {
                 YoutubeDL.getInstance().init(this);
-                Log.i(TAG, "yt-dlp initialized");
+                Log.i(TAG, "yt-dlp initialized, version=" + YoutubeDL.getInstance().versionName(this));
+                // 启动时后台静默检查引擎更新（内置版本会随月份过时导致提取器失效）
+                if (EngineUpdater.shouldAutoCheck(this)) {
+                    EngineUpdater.update(this, (ok, msg) -> Log.i(TAG, "auto engine update: " + msg));
+                }
             } catch (YoutubeDLException e) {
                 Log.e(TAG, "yt-dlp init failed", e);
             }
-        }).start();
+        }, "app-init").start();
     }
 
     public static App get() {
@@ -39,9 +41,8 @@ public class App extends Application {
         return executor;
     }
 
-    /** 确保 yt-dlp 初始化完成（阻塞最多一小会儿） */
+    /** 确保 yt-dlp 初始化完成（init 是 synchronized 且内部幂等） */
     public static void ensureInit() throws YoutubeDLException {
-        // init 是 synchronized 的，调用 getInfo 前再触发一次可保证完成
         YoutubeDL.getInstance().init(instance);
     }
 }

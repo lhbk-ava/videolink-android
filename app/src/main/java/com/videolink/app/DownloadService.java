@@ -66,6 +66,7 @@ public class DownloadService extends Service {
                 req.addOption("-o", outTmpl);
                 req.addOption("--no-mtime");
                 req.addOption("--no-playlist");
+                req.addOption("--no-update");
                 if (!TextUtils.isEmpty(proxy)) req.addOption("--proxy", proxy);
 
                 kotlin.jvm.functions.Function3<Float, Long, String, kotlin.Unit> cb = (p, eta, line) -> {
