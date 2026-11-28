@@ -1,0 +1,21 @@
+# 构建产物
+*.apk
+app/build/
+build/
+.gradle/
+local.properties
+
+# 签名密钥（安全：绝不提交）
+*.jks
+*.keystore
+keystore.properties
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+
+# 缓存
+captures/
+.externalNativeBuild/
+.cxx/
